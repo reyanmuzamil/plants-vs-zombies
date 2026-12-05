@@ -5,8 +5,8 @@
 
 constexpr int GRID_ROWS = 5;
 constexpr int GRID_COLS = 9;
-
-enum PlantType : uint8_t {
+// uint8_t forces the compiler to store each enum value in 1 byte instead of the default 4-byte
+enum PlantType : uint8_t { // giving plants id
     PLANT_NONE        = 0,
     PLANT_SUNFLOWER   = 1,
     PLANT_PEASHOOTER  = 2,
@@ -16,8 +16,8 @@ enum PlantType : uint8_t {
     PLANT_POTATO_MINE = 6,
     PLANT_CHERRY_BOMB = 7
 };
-
-enum ZombieType : uint8_t {
+// giving each zombie id 
+enum ZombieType : uint8_t { 
     ZOMBIE_REGULAR        = 1,
     ZOMBIE_CONEHEAD       = 2,
     ZOMBIE_BUCKETHEAD     = 3,
