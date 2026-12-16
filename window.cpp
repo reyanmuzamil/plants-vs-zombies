@@ -7,6 +7,7 @@ constexpr int boardLeft = 112;
 constexpr int boardTop = 104;
 constexpr int cellWidth = 90;
 constexpr int cellHeight = 78;
+constexpr double tickSeconds = 0.4;
 constexpr Color background{22, 37, 31, 255};
 constexpr Color lightTile{79, 117, 78, 255};
 constexpr Color darkTile{70, 105, 71, 255};
@@ -22,6 +23,39 @@ void setupBoard(GameEngine& game) {
     game.placeplant(2, 1, PLANT_SUNFLOWER);
     game.placeplant(2, 2, PLANT_SNOW_PEA);
     game.placeplant(2, 5, PLANT_WALLNUT);
+    game.spawnZombie(2, ZOMBIE_REGULAR);
+    game.spawnZombie(2, ZOMBIE_SMART_SWITCHER);
+}
+
+void advanceGame(GameEngine& game, double& elapsed) {
+    while (elapsed >= tickSeconds && game.status == STATUS_ACTIVE) {
+        // The console demo plants the bomb immediately before tick 12.
+        if (game.tick_count == 11) {
+            game.placeplant(2, 6, PLANT_CHERRY_BOMB);
+        }
+        game.tick();
+        elapsed -= tickSeconds;
+    }
+}
+
+void drawLane(const GameEngine& game, int row, int centerY) {
+    for (auto* node = game.zombieLanes[row].getHead(); node; node = node->next) {
+        const Zombie& zombie = node->data;
+        const float x = boardLeft + zombie.x * cellWidth;
+        // Both zombies spawn at the same x. Offset their markers within the lane.
+        const bool switcher = zombie.type == ZOMBIE_SMART_SWITCHER;
+        const float y = centerY + (switcher ? -27.0f : 28.0f);
+        DrawCircleV({x, y}, 11, background);
+        DrawCircleV({x, y}, 9, switcher ? PURPLE : ORANGE);
+        DrawText(switcher ? "S" : "Z", static_cast<int>(x) - 4, static_cast<int>(y) - 5, 10, background);
+    }
+
+    for (auto* node = game.peaLanes[row].getHead(); node; node = node->next) {
+        const Projectile& pea = node->data;
+        const Vector2 position{boardLeft + pea.x * cellWidth, centerY + 1.0f};
+        DrawCircleV(position, 7, background);
+        DrawCircleV(position, 5, pea.type == PROJ_FROZEN_PEA ? SKYBLUE : LIME);
+    }
 }
 
 void drawPlant(int type, int x, int y) {
@@ -31,10 +65,11 @@ void drawPlant(int type, int x, int y) {
         case PLANT_SUNFLOWER: name = "Sunflower"; color = GOLD; break;
         case PLANT_SNOW_PEA: name = "Snow pea"; color = SKYBLUE; break;
         case PLANT_WALLNUT: name = "Wall-nut"; color = BEIGE; break;
+        case PLANT_CHERRY_BOMB: name = "Cherry bomb"; color = RED; break;
     }
     DrawCircle(x, y - 8, 13, background);
     DrawCircle(x, y - 8, 10, color);
-    DrawText(name, x - MeasureText(name, 14) / 2, y + 10, 14, WHITE);
+    DrawText(name, x - MeasureText(name, 14) / 2, y + 4, 14, WHITE);
 }
 
 void drawBoard(const GameEngine& game, Vector2 mouse) {
@@ -63,8 +98,12 @@ void drawBoard(const GameEngine& game, Vector2 mouse) {
                 std::snprintf(hoverLabel, sizeof(hoverLabel), "Row %d   Col %d", row, col);
             }
         }
+        drawLane(game, row, centerY);
     }
     DrawText(hoverLabel, 922 - MeasureText(hoverLabel, 20), 35, 20, ink);
+    DrawText(TextFormat("Tick %d", game.tick_count), boardLeft, 508, 18, ink);
+    DrawText("Z  Regular", 608, 508, 18, ORANGE);
+    DrawText("S  Smart switcher", 744, 508, 18, PURPLE);
 }
 }
 
@@ -75,7 +114,10 @@ int main() {
     GameEngine game(1, 600, 600);
     setupBoard(game);
     SetTargetFPS(60);
+    double elapsed = 0.0;
     while (!WindowShouldClose()) {
+        elapsed += GetFrameTime();
+        advanceGame(game, elapsed);
         BeginDrawing();
         drawBoard(game, GetMousePosition());
         EndDrawing();
