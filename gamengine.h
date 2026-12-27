@@ -221,7 +221,7 @@ public:
         }
         return -1;
     }
-
+    // 1 frame simulation of the game state
     void tick() {
         if (status != STATUS_ACTIVE) return;
         tick_count++;

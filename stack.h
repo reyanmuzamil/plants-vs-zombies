@@ -23,7 +23,7 @@ public:
         topNode = new Node(val, topNode);
         count++;
     }
-
+    
     bool pop(T& outVal) {
         if (!topNode) return false;
         Node* temp = topNode;
