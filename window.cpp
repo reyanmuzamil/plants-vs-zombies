@@ -1,5 +1,6 @@
 #include <cstdio>
 #include <iterator>
+#include <optional>
 #include "gamengine.h"
 #include "graphics.h"
 
@@ -12,7 +13,7 @@ constexpr double tickSeconds = 0.4;
 constexpr Color background{22, 37, 31, 255};
 constexpr Color ink{234, 239, 215, 255};
 constexpr Color highlight{254, 218, 115, 255};
-constexpr Rectangle undoButton{825, 28, 140, 48};
+constexpr Rectangle undoButton{793, 28, 91, 48};
 
 struct PlantCard {
     PlantType type;
@@ -38,22 +39,68 @@ Rectangle cellBounds(int row, int col) {
             static_cast<float>(boardTop + row * cellHeight), cellWidth, cellHeight};
 }
 
-void setupBoard(GameEngine& game) {
-    game.placeplant(2, 1, PLANT_SUNFLOWER);
-    game.placeplant(2, 2, PLANT_SNOW_PEA);
-    game.placeplant(2, 5, PLANT_WALLNUT);
-    game.moveStack.clear(); // Only player placements can be undone.
-    game.spawnZombie(2, ZOMBIE_REGULAR);
-    game.spawnZombie(2, ZOMBIE_SMART_SWITCHER);
-}
+struct Spawn {
+    int tick;
+    int lane;
+    ZombieType type;
+};
 
-void advanceGame(GameEngine& game, double& elapsed) {
-    while (elapsed >= tickSeconds && game.status == STATUS_ACTIVE) {
-        game.tick();
-        elapsed -= tickSeconds;
+constexpr Spawn schedule[] = {
+    {0, 2, ZOMBIE_REGULAR}, {8, 0, ZOMBIE_REGULAR}, {16, 4, ZOMBIE_REGULAR},
+    {50, 1, ZOMBIE_CONEHEAD}, {55, 3, ZOMBIE_CONEHEAD}, {60, 2, ZOMBIE_SMART_SWITCHER},
+    {65, 0, ZOMBIE_REGULAR}, {70, 4, ZOMBIE_REGULAR},
+    {100, 2, ZOMBIE_BUCKETHEAD}, {105, 4, ZOMBIE_NEWSPAPER}, {110, 0, ZOMBIE_NEWSPAPER},
+    {115, 3, ZOMBIE_CONEHEAD}, {120, 1, ZOMBIE_BUCKETHEAD},
+    {125, 2, ZOMBIE_SMART_SWITCHER}, {130, 4, ZOMBIE_REGULAR}
+};
+
+struct Match {
+    GameEngine game{1, 600, 700};
+    PlantType selected = PLANT_NONE;
+    double elapsed = 0;
+    size_t nextSpawn = 0;
+
+    Match() {
+        game.placeplant(2, 1, PLANT_SUNFLOWER);
+        game.placeplant(2, 2, PLANT_SNOW_PEA);
+        game.placeplant(2, 5, PLANT_WALLNUT);
+        game.moveStack.clear();
+        spawnDue();
     }
-}
 
+    void spawnDue() {
+        while (nextSpawn < std::size(schedule) && schedule[nextSpawn].tick <= game.tick_count) {
+            const Spawn& spawn = schedule[nextSpawn];
+            if (game.brains < getZombieCost(spawn.type)) return;
+            game.spawnZombie(spawn.lane, spawn.type);
+            ++nextSpawn;
+        }
+    }
+
+    bool cleared() const {
+        if (nextSpawn < std::size(schedule)) return false;
+        for (const auto& lane : game.zombieLanes) {
+            if (!lane.isEmpty()) return false;
+        }
+        return true;
+    }
+
+    void advance(double seconds) {
+        if (game.status != STATUS_ACTIVE) return;
+        elapsed += seconds;
+        while (elapsed >= tickSeconds) {
+            elapsed -= tickSeconds;
+            game.tick();
+            if (game.status != STATUS_ACTIVE) break;
+            spawnDue();
+            if (cleared()) {
+                game.status = STATUS_PLANTS_WIN;
+                break;
+            }
+        }
+        if (game.status != STATUS_ACTIVE) elapsed = 0;
+    }
+};
 void handleClick(GameEngine& game, PlantType& selected, Vector2 mouse) {
     if (game.status != STATUS_ACTIVE) return;
     if (CheckCollisionPointRec(mouse, undoButton)) {
@@ -93,7 +140,7 @@ void drawControls(const Graphics& art, const GameEngine& game, PlantType selecte
     const bool canUndo = !game.moveStack.isEmpty() && game.status == STATUS_ACTIVE;
     const bool hover = canUndo && CheckCollisionPointRec(mouse, undoButton);
     DrawRectangleRounded(undoButton, 0.3f, 8, hover ? highlight : Color{55, 83, 64, 255});
-    DrawText("Undo", 865, 41, 22, hover ? background : (canUndo ? ink : GRAY));
+    DrawText("Undo", 809, 41, 22, hover ? background : (canUndo ? ink : GRAY));
     for (int i = 0; i < std::size(cards); ++i) {
         const auto type = cards[i].type;
         const Rectangle bounds = cardBounds(i);
@@ -187,32 +234,102 @@ void drawBoard(const Graphics& art, const GameEngine& game, Vector2 mouse, Plant
     DrawText(game.status == STATUS_ZOMBIES_WIN ? "Zombies win" : hint, 25, 657, 20, highlight);
     DrawText(hoverLabel, 295, 657, 18, ink);
     DrawText("Flag = Smart switcher", 558, 657, 18, ink);
-    DrawText(TextFormat("Tick %d", game.tick_count), 854, 657, 18, ink);
+    const int wave = 1 + (game.tick_count >= 50) + (game.tick_count >= 100);
+    DrawText(TextFormat("Wave %d / 3", wave), 844, 657, 18, highlight);
+}
+
+constexpr Rectangle startButton{593, 297, 236, 66};
+constexpr Rectangle exitButton{613, 381, 196, 48};
+constexpr Rectangle pauseButton{894, 28, 93, 48};
+constexpr Rectangle resumeButton{360, 270, 280, 52};
+constexpr Rectangle restartButton{360, 336, 280, 52};
+constexpr Rectangle menuButton{360, 402, 280, 52};
+constexpr Rectangle quitButton{360, 468, 280, 52};
+
+void centered(const char* text, int x, int y, int size, Color color) {
+    DrawText(text, x - MeasureText(text, size) / 2, y, size, color);
+}
+
+void button(Rectangle bounds, const char* label, Vector2 mouse) {
+    const bool hover = CheckCollisionPointRec(mouse, bounds);
+    DrawRectangleRounded(bounds, 0.3f, 8, hover ? highlight : Color{55, 83, 64, 255});
+    centered(label, bounds.x + bounds.width / 2, bounds.y + bounds.height / 2 - 11,
+             22, hover ? background : ink);
+}
+
+void drawMenu(const Graphics& art, Vector2 mouse) {
+    DrawTexturePro(art.menu, {0, 0, 900, 600}, {0, 0, 1000, 690}, {}, 0, WHITE);
+    centered("LANE", 714, 115, 54, ink);
+    centered("DEFENSE", 714, 176, 52, highlight);
+    centered("Survive three waves", 714, 248, 20, WHITE);
+    DrawRectangleRounded(startButton, 0.3f, 8, CheckCollisionPointRec(mouse, startButton) ? GOLD : highlight);
+    drawSprite(art.start, 711, 330);
+    button(exitButton, "Exit", mouse);
+}
+
+void drawOverlay(int status, Vector2 mouse) {
+    DrawRectangle(0, 0, 1000, 690, Fade(BLACK, 0.55f));
+    DrawRectangleRounded({282, 139, 436, 411}, 0.1f, 12, background);
+    const bool paused = status == STATUS_PAUSED;
+    const char* title = paused ? "Paused" : (status == STATUS_PLANTS_WIN ? "Plants win!" : "Zombies win!");
+    centered(title, 500, 188, 38, highlight);
+    if (paused) button(resumeButton, "Resume", mouse);
+    else centered(status == STATUS_PLANTS_WIN ? "All three waves cleared" : "The house was overrun",
+                  500, 268, 20, ink);
+    button(restartButton, "Restart", mouse);
+    button(menuButton, "Main menu", mouse);
+    button(quitButton, "Exit", mouse);
+}
+
+bool handleInput(std::optional<Match>& match, Vector2 mouse, bool click, bool escape) {
+    auto pressed = [&](Rectangle bounds) { return click && CheckCollisionPointRec(mouse, bounds); };
+    if (!match) {
+        if (pressed(startButton)) match.emplace();
+        return !escape && !pressed(exitButton);
+    }
+    const int status = match->game.status;
+    if (status == STATUS_ACTIVE) {
+        if (escape || pressed(pauseButton)) match->game.status = STATUS_PAUSED;
+        else if (click) handleClick(match->game, match->selected, mouse);
+    } else if (status == STATUS_PAUSED && (escape || pressed(resumeButton))) {
+        match->game.status = STATUS_ACTIVE;
+    } else if (pressed(restartButton)) {
+        match.emplace();
+    } else if (escape || pressed(menuButton)) {
+        match.reset();
+    } else if (pressed(quitButton)) {
+        return false;
+    }
+    return true;
 }
 
 void runGame() {
     Graphics art;
     art.loadAll();
-    GameEngine game(1, 600, 600);
-    setupBoard(game);
+    SetExitKey(KEY_NULL);
     SetTargetFPS(60);
-    double elapsed = 0.0;
-    PlantType selected = PLANT_NONE;
+    std::optional<Match> match;
     double previous = GetTime();
     while (!WindowShouldClose()) {
         const double now = GetTime();
-        if (game.status == STATUS_ACTIVE) elapsed += now - previous;
+        if (match) match->advance(now - previous);
         previous = now;
-        advanceGame(game, elapsed);
         const Vector2 mouse = GetMousePosition();
-        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) handleClick(game, selected, mouse);
+        if (!handleInput(match, mouse, IsMouseButtonPressed(MOUSE_BUTTON_LEFT), IsKeyPressed(KEY_ESCAPE))) break;
         BeginDrawing();
-        drawBoard(art, game, mouse, selected, static_cast<int>(now * 10), elapsed);
+        if (!match) {
+            drawMenu(art, mouse);
+        } else {
+            const bool active = match->game.status == STATUS_ACTIVE;
+            const int frame = static_cast<int>((match->game.tick_count * tickSeconds + match->elapsed) * 10);
+            drawBoard(art, match->game, active ? mouse : Vector2{-1, -1}, match->selected, frame, match->elapsed);
+            if (active) button(pauseButton, "Pause", mouse);
+            else drawOverlay(match->game.status, mouse);
+        }
         EndDrawing();
     }
 }
 }
-
 int main() {
     InitWindow(1000, 690, "Lane Defense");
     if (!IsWindowReady()) return 1;

@@ -67,13 +67,15 @@ public:
         for (Texture2D texture : textures) UnloadTexture(texture);
     }
 
-    Texture2D lawn, mower, pea, icePea, buriedMine;
+    Texture2D menu, start, lawn, mower, pea, icePea, buriedMine;
     Texture2D cards[PLANT_CHERRY_BOMB + 1]{};
     Animation plants[PLANT_CHERRY_BOMB + 1];
     Animation cracked, broken, sun;
     ZombieArt regular, flag, cone, bucket, newspaper, angry;
 
     void loadAll() {
+        menu = load("Screen/MainMenu");
+        start = load("Screen/StartButton");
         lawn = load("Items/Background/Background_0");
         mower = load("Screen/car");
         pea = load("Bullets/PeaNormal/PeaNormal_0");
