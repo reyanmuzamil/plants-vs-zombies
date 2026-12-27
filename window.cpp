@@ -1,39 +1,36 @@
 #include <cstdio>
 #include <iterator>
 #include "gamengine.h"
-#include "raylib.h"
+#include "graphics.h"
 
 namespace {
-constexpr int boardLeft = 112;
-constexpr int boardTop = 184;
-constexpr int cellWidth = 90;
-constexpr int cellHeight = 78;
+constexpr int boardLeft = 150;
+constexpr int boardTop = 175;
+constexpr int cellWidth = 80;
+constexpr int cellHeight = 90;
 constexpr double tickSeconds = 0.4;
 constexpr Color background{22, 37, 31, 255};
-constexpr Color lightTile{79, 117, 78, 255};
-constexpr Color darkTile{70, 105, 71, 255};
 constexpr Color ink{234, 239, 215, 255};
 constexpr Color highlight{254, 218, 115, 255};
-constexpr Rectangle undoButton{812, 18, 110, 38};
+constexpr Rectangle undoButton{825, 28, 140, 48};
 
 struct PlantCard {
     PlantType type;
     const char* name;
-    Color color;
 };
 
 constexpr PlantCard cards[] = {
-    {PLANT_SUNFLOWER, "Sunflower", GOLD},
-    {PLANT_PEASHOOTER, "Peashooter", LIME},
-    {PLANT_WALLNUT, "Wall-nut", BEIGE},
-    {PLANT_SNOW_PEA, "Snow pea", SKYBLUE},
-    {PLANT_REPEATER, "Repeater", GREEN},
-    {PLANT_POTATO_MINE, "Potato mine", ORANGE},
-    {PLANT_CHERRY_BOMB, "Cherry bomb", RED}
+    {PLANT_SUNFLOWER, "Sunflower"},
+    {PLANT_PEASHOOTER, "Peashooter"},
+    {PLANT_WALLNUT, "Wall-nut"},
+    {PLANT_SNOW_PEA, "Snow pea"},
+    {PLANT_REPEATER, "Repeater"},
+    {PLANT_POTATO_MINE, "Potato mine"},
+    {PLANT_CHERRY_BOMB, "Cherry bomb"}
 };
 
 Rectangle cardBounds(int index) {
-    return {38.0f + index * 127, 74, 122, 64};
+    return {190.0f + index * 86, 8, 64, 89};
 }
 
 Rectangle cellBounds(int row, int col) {
@@ -54,26 +51,6 @@ void advanceGame(GameEngine& game, double& elapsed) {
     while (elapsed >= tickSeconds && game.status == STATUS_ACTIVE) {
         game.tick();
         elapsed -= tickSeconds;
-    }
-}
-
-void drawLane(const GameEngine& game, int row, int centerY) {
-    for (auto* node = game.zombieLanes[row].getHead(); node; node = node->next) {
-        const Zombie& zombie = node->data;
-        const float x = boardLeft + zombie.x * cellWidth;
-        // Both zombies spawn at the same x. Offset their markers within the lane.
-        const bool switcher = zombie.type == ZOMBIE_SMART_SWITCHER;
-        const float y = centerY + (switcher ? -27.0f : 28.0f);
-        DrawCircleV({x, y}, 11, background);
-        DrawCircleV({x, y}, 9, switcher ? PURPLE : ORANGE);
-        DrawText(switcher ? "S" : "Z", static_cast<int>(x) - 4, static_cast<int>(y) - 5, 10, background);
-    }
-
-    for (auto* node = game.peaLanes[row].getHead(); node; node = node->next) {
-        const Projectile& pea = node->data;
-        const Vector2 position{boardLeft + pea.x * cellWidth, centerY + 1.0f};
-        DrawCircleV(position, 7, background);
-        DrawCircleV(position, 5, pea.type == PROJ_FROZEN_PEA ? SKYBLUE : LIME);
     }
 }
 
@@ -104,92 +81,147 @@ void handleClick(GameEngine& game, PlantType& selected, Vector2 mouse) {
     }
 }
 
-void drawControls(const GameEngine& game, PlantType selected, Vector2 mouse) {
-    DrawText("Lane Defense", 38, 22, 30, ink);
-    DrawText(TextFormat("Sun %d", game.sun), 312, 26, 22, highlight);
-    DrawText(TextFormat("Brains %d", game.brains), 496, 26, 22, ink);
+void drawSprite(Texture2D texture, float x, float y, float scale = 1, Color tint = WHITE) {
+    Vector2 origin{x - texture.width * scale / 2, y - texture.height * scale / 2};
+    DrawTextureEx(texture, origin, 0, scale, tint);
+}
+
+void drawControls(const Graphics& art, const GameEngine& game, PlantType selected, Vector2 mouse, int frame) {
+    drawSprite(art.sun[frame % art.sun.size()], 44, 33, 0.8f);
+    DrawText(TextFormat("%d", game.sun), 80, 21, 26, highlight);
+    DrawText(TextFormat("Brains  %d", game.brains), 24, 68, 20, ink);
     const bool canUndo = !game.moveStack.isEmpty() && game.status == STATUS_ACTIVE;
-    DrawRectangleRec(undoButton, canUndo ? lightTile : Color{43, 58, 49, 255});
-    DrawText("Undo", 842, 27, 20, canUndo ? ink : GRAY);
+    const bool hover = canUndo && CheckCollisionPointRec(mouse, undoButton);
+    DrawRectangleRounded(undoButton, 0.3f, 8, hover ? highlight : Color{55, 83, 64, 255});
+    DrawText("Undo", 865, 41, 22, hover ? background : (canUndo ? ink : GRAY));
     for (int i = 0; i < std::size(cards); ++i) {
-        const PlantCard& card = cards[i];
+        const auto type = cards[i].type;
         const Rectangle bounds = cardBounds(i);
-        const int cost = getPlantCost(card.type);
-        const int x = static_cast<int>(bounds.x);
-        DrawRectangleRec(bounds, CheckCollisionPointRec(mouse, bounds) ? darkTile : Color{39, 62, 50, 255});
-        if (selected == card.type) DrawRectangleLinesEx(bounds, 3, highlight);
-        DrawText(card.name, x + 10, 84, 16, ink);
-        DrawCircle(x + 17, 118, 6, card.color);
-        DrawText(TextFormat("%d sun", cost), x + 32, 110, 16, game.sun >= cost ? highlight : PINK);
+        const bool affordable = game.sun >= getPlantCost(type);
+        DrawTextureV(art.cards[type], {bounds.x, bounds.y}, affordable ? WHITE : GRAY);
+        if (selected == type || CheckCollisionPointRec(mouse, bounds)) {
+            Rectangle border{bounds.x - 4, bounds.y - 4, bounds.width + 8, bounds.height + 8};
+            DrawRectangleLinesEx(border, 3, selected == type ? highlight : WHITE);
+        }
     }
 }
 
-void drawPlant(int type, int x, int y) {
-    for (const auto& card : cards) {
-        if (card.type != type) continue;
-        DrawCircle(x, y - 8, 13, background);
-        DrawCircle(x, y - 8, 10, card.color);
-        DrawText(card.name, x - MeasureText(card.name, 14) / 2, y + 4, 14, WHITE);
-        return;
+Texture2D plantFrame(const Graphics& art, const Tile& tile, int frame) {
+    if (tile.plant_type == PLANT_POTATO_MINE && tile.cooldown > 0) return art.buriedMine;
+    const Animation* frames = &art.plants[tile.plant_type];
+    if (tile.plant_type == PLANT_WALLNUT) {
+        if (tile.hp <= 333) frames = &art.broken;
+        else if (tile.hp <= 666) frames = &art.cracked;
+    }
+    return (*frames)[frame % frames->size()];
+}
+
+void drawLane(const Graphics& art, const GameEngine& game, int row, float centerY, int frame) {
+    for (auto* node = game.zombieLanes[row].getHead(); node; node = node->next) {
+        const Zombie& z = node->data;
+        const auto& sprites = art.zombie(z);
+        const int col = static_cast<int>(std::floor(z.x));
+        const bool biting = col >= 0 && col < GRID_COLS && game.grid[row][col].plant_type != PLANT_NONE;
+        const Animation& frames = biting ? sprites.attack : sprites.walk;
+        const bool frozen = z.slow_ticks > 0;
+        const Texture2D sprite = frames[((frozen ? frame / 2 : frame) + z.id) % frames.size()];
+        // Zombie frames have transparent padding on the left. Anchor the feet to the lane.
+        const bool switcher = z.type == ZOMBIE_SMART_SWITCHER;
+        const float x = boardLeft + z.x * cellWidth + (switcher ? -18 : 0);
+        const float feet = centerY + (switcher ? 21 : 43);
+        const float scale = z.type == ZOMBIE_GARGANTUAR ? 1.05f : 0.77f;
+        DrawTextureEx(sprite, {x - sprite.width * scale * 0.65f, feet - sprite.height * scale},
+                      0, scale, frozen ? SKYBLUE : WHITE);
+    }
+    for (auto* node = game.peaLanes[row].getHead(); node; node = node->next) {
+        const Projectile& pea = node->data;
+        const Texture2D sprite = pea.type == PROJ_FROZEN_PEA ? art.icePea : art.pea;
+        drawSprite(sprite, boardLeft + pea.x * cellWidth - 13, centerY - 12);
     }
 }
 
-void drawBoard(const GameEngine& game, Vector2 mouse, PlantType selected) {
+void drawBoard(const Graphics& art, const GameEngine& game, Vector2 mouse, PlantType selected,
+               int frame, double elapsed) {
     ClearBackground(background);
-    drawControls(game, selected, mouse);
-    const char* hint = selected == PLANT_NONE ? "Select a plant" : "Click an empty cell";
+    // The lawn in Background_0 starts near (260, 80) and spans 720 x 500 pixels.
+    DrawTexturePro(art.lawn, {110, 0, 1000, 600}, {0, 103, 1000, 540}, {}, 0, WHITE);
+    drawControls(art, game, selected, mouse, frame);
+    const char* hint = "Select a plant";
+    for (const auto& card : cards) {
+        if (selected == card.type) hint = card.name;
+    }
     if (game.sun < getPlantCost(selected)) hint = "Not enough sun";
+    for (int i = 0; i < std::size(cards); ++i) {
+        if (CheckCollisionPointRec(mouse, cardBounds(i))) hint = cards[i].name;
+    }
     char hoverLabel[40] = "";
     for (int row = 0; row < GRID_ROWS; ++row) {
-        const int centerY = boardTop + row * cellHeight + cellHeight / 2;
-        DrawText(TextFormat("%d", row), 22, centerY - 9, 18, ink);
-        if (game.has_lawnmower[row]) {
-            DrawRectangle(54, centerY - 7, 28, 13, ORANGE);
-            DrawCircle(60, centerY + 7, 4, GRAY);
-            DrawCircle(77, centerY + 7, 4, GRAY);
-        }
+        const float centerY = boardTop + row * cellHeight + cellHeight / 2;
+        if (game.has_lawnmower[row]) drawSprite(art.mower, boardLeft - 35, centerY + 10, 0.9f);
         for (int col = 0; col < GRID_COLS; ++col) {
             const Rectangle cell = cellBounds(row, col);
-            const int centerX = static_cast<int>(cell.x) + cellWidth / 2;
-            if (row == 0) {
-                DrawText(TextFormat("%d", col), centerX - 5, boardTop - 26, 18, ink);
-            }
-            DrawRectangleRec(cell, (row + col) % 2 == 0 ? lightTile : darkTile);
-            const int type = game.grid[row][col].plant_type;
-            if (type != PLANT_NONE) drawPlant(type, centerX, centerY);
+            const Tile& tile = game.grid[row][col];
+            const float x = cell.x + cell.width / 2;
             if (CheckCollisionPointRec(mouse, cell)) {
-                if (selected != PLANT_NONE && type != PLANT_NONE) hint = "Cell occupied";
-                DrawRectangleLinesEx(cell, 3, highlight);
+                const bool occupied = tile.plant_type != PLANT_NONE;
+                const bool valid = !occupied && game.sun >= getPlantCost(selected);
+                if (selected != PLANT_NONE && occupied) hint = "Cell occupied";
+                DrawRectangleRec(cell, Fade(WHITE, 0.18f));
+                DrawRectangleLinesEx(cell, 3, valid || selected == PLANT_NONE ? highlight : RED);
+                if (selected != PLANT_NONE && valid) {
+                    drawSprite(art.plants[selected].front(), x, centerY, 0.88f, Fade(WHITE, 0.55f));
+                }
                 std::snprintf(hoverLabel, sizeof(hoverLabel), "Row %d   Col %d", row, col);
             }
+            if (tile.plant_type == PLANT_NONE) continue;
+            DrawEllipse(static_cast<int>(x), static_cast<int>(centerY + 31), 28, 7, Fade(BLACK, 0.25f));
+            int index = frame + row + col;
+            if (tile.plant_type == PLANT_CHERRY_BOMB) {
+                // Play the eight frames once over the two-tick fuse.
+                index = (2 - tile.cooldown) * 4 + static_cast<int>(elapsed * 4 / tickSeconds);
+            }
+            drawSprite(plantFrame(art, tile, index), x, centerY, 0.88f);
         }
-        drawLane(game, row, centerY);
+        drawLane(art, game, row, centerY, frame);
     }
-    DrawText(TextFormat("Tick %d", game.tick_count), 38, 588, 18, ink);
-    DrawText(hoverLabel, 176, 588, 18, ink);
-    DrawText(game.status == STATUS_ZOMBIES_WIN ? "Zombies win" : hint, 370, 588, 18, highlight);
-    DrawText("Z  Regular", 608, 588, 18, ORANGE);
-    DrawText("S  Smart switcher", 744, 588, 18, PURPLE);
-}
+    DrawText(game.status == STATUS_ZOMBIES_WIN ? "Zombies win" : hint, 25, 657, 20, highlight);
+    DrawText(hoverLabel, 295, 657, 18, ink);
+    DrawText("Flag = Smart switcher", 558, 657, 18, ink);
+    DrawText(TextFormat("Tick %d", game.tick_count), 854, 657, 18, ink);
 }
 
-int main() {
-    InitWindow(960, 620, "Lane Defense");
-    if (!IsWindowReady()) return 1;
-
+void runGame() {
+    Graphics art;
+    art.loadAll();
     GameEngine game(1, 600, 600);
     setupBoard(game);
     SetTargetFPS(60);
     double elapsed = 0.0;
     PlantType selected = PLANT_NONE;
+    double previous = GetTime();
     while (!WindowShouldClose()) {
-        elapsed += GetFrameTime();
+        const double now = GetTime();
+        if (game.status == STATUS_ACTIVE) elapsed += now - previous;
+        previous = now;
         advanceGame(game, elapsed);
         const Vector2 mouse = GetMousePosition();
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) handleClick(game, selected, mouse);
         BeginDrawing();
-        drawBoard(game, mouse, selected);
+        drawBoard(art, game, mouse, selected, static_cast<int>(now * 10), elapsed);
         EndDrawing();
+    }
+}
+}
+
+int main() {
+    InitWindow(1000, 690, "Lane Defense");
+    if (!IsWindowReady()) return 1;
+    try {
+        runGame();
+    } catch (const std::exception& error) {
+        TraceLog(LOG_WARNING, "%s", error.what());
+        CloseWindow();
+        return 1;
     }
     CloseWindow();
     return 0;

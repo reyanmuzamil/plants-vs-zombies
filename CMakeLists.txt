@@ -19,3 +19,11 @@ endif()
 add_executable(raylib_window window.cpp)
 target_compile_features(raylib_window PRIVATE cxx_std_17)
 target_link_libraries(raylib_window PRIVATE raylib)
+
+add_custom_target(copy_graphics
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/graphics"
+            "$<TARGET_FILE_DIR:raylib_window>/graphics"
+    VERBATIM
+)
+add_dependencies(raylib_window copy_graphics)
